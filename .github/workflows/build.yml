@@ -1,0 +1,78 @@
+name: Build APK
+
+on:
+  push:
+    branches: [main, master]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  NODEMOBILE_VERSION: v18.20.4
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 18
+
+      - name: Зависимости бота (чистый JS, без native)
+        working-directory: node
+        run: |
+          npm install --omit=dev --omit=optional --ignore-scripts --no-audit --no-fund
+          # minecraft-data весит ~430 МБ: оставляем только релизные версии Java Edition
+          D=node_modules/minecraft-data/minecraft-data/data
+          rm -rf "$D/bedrock"
+          for v in "$D"/pc/*; do
+            n=$(basename "$v")
+            case "$n" in
+              common|latest) ;;
+              *) echo "$n" | grep -Eq '^[0-9]+\.[0-9]+(\.[0-9]+)?$' || rm -rf "$v" ;;
+            esac
+          done
+          du -sh node_modules
+
+      - name: Упаковать бота в assets
+        run: |
+          mkdir -p app/src/main/assets
+          cd node && zip -qr ../app/src/main/assets/project.zip . -x ".*"
+          ls -lh ../app/src/main/assets/project.zip
+
+      - name: Скачать Node.js для Android (nodejs-mobile)
+        run: |
+          curl -sL -o nm.zip "https://github.com/nodejs-mobile/nodejs-mobile/releases/download/${NODEMOBILE_VERSION}/nodejs-mobile-${NODEMOBILE_VERSION}-android.zip"
+          mkdir -p app/libnode
+          unzip -q nm.zip -d app/libnode
+          ls app/libnode/bin
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.7
+
+      - name: Сборка APK
+        run: gradle assembleDebug --no-daemon
+
+      - name: Переименовать
+        run: cp app/build/outputs/apk/debug/app-debug.apk BotManager.apk
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: BotManager-apk
+          path: BotManager.apk
+
+      - name: Релиз latest (прямая ссылка на APK)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Последняя сборка
+          files: BotManager.apk

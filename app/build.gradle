@@ -1,0 +1,51 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'com.kika.botmanager'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId 'com.kika.botmanager'
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName '1.0'
+        ndk { abiFilters 'arm64-v8a' }   // современные телефоны; libnode.so весит ~60 МБ на каждую архитектуру
+        externalNativeBuild {
+            cmake {
+                cppFlags '-std=c++17'
+                arguments '-DANDROID_STL=c++_shared'
+            }
+        }
+    }
+
+    externalNativeBuild {
+        cmake {
+            path 'src/main/cpp/CMakeLists.txt'
+            version '3.22.1'
+        }
+    }
+
+    sourceSets {
+        main { jniLibs.srcDirs = ['libnode/bin'] }   // сюда CI кладёт libnode.so
+    }
+
+    packaging {
+        jniLibs { useLegacyPackaging = true }        // сжать .so в APK (~20 МБ вместо ~60)
+    }
+
+    androidResources {
+        noCompress 'zip'
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    buildTypes {
+        release { minifyEnabled false }
+    }
+}
